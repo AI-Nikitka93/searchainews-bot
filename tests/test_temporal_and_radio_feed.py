@@ -148,11 +148,21 @@ class TestTemporalAndRadioFeed(unittest.TestCase):
             ("Clean AI news", "Safe summary", "http://insecure.example.com/e"),
             ("Никита Кизевич", "Упоминание фамилии", "https://example.com/f"),
             ("Война и политика в ИИ", "выборы президента", "https://example.com/g"),
+            ("OpenAI sued over AI in war cryptocurrency", "details", "https://example.com/h"),
+            ("Судебные иски и оштрафовали компанию", "тарифов", "https://example.com/i"),
         ]
         for title, summary, url in unsafe_cases:
             ok, reason = is_radio_safe_item(title, summary, url)
             self.assertFalse(ok, f"Expected unsafe reject for {title!r} / {url}")
             self.assertNotEqual(reason, "ok")
+
+        # False-positive checks (must NOT be blocked by war/sued/lawsuit stems)
+        for safe_title, safe_sum in (
+            ("Software team issued warning about GPU memory leak", "Forward compatibility fix for PyTorch."),
+            ("Искусственный интеллект обсуждает новые архитектуры моделей", "Разбираем методы рассуждений."),
+        ):
+            ok, reason = is_radio_safe_item(safe_title, safe_sum, "https://openai.com/news/safe-check")
+            self.assertTrue(ok, f"False positive on {safe_title!r}: {reason}")
 
         ok, reason = is_radio_safe_item(
             "OpenAI released faster local inference runtime",

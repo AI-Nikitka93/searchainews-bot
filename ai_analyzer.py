@@ -269,6 +269,7 @@ def fetch_pending(
           AND full_text IS NOT NULL
           AND published_at IS NOT NULL
           AND datetime(published_at) >= datetime('now', '-14 days')
+          AND datetime(published_at) <= datetime('now', '+2 hours')
     """
     params: List[Any] = []
     if source_ids:
@@ -294,6 +295,7 @@ def fetch_pending_priority(
         "full_text IS NOT NULL",
         "published_at IS NOT NULL",
         "datetime(published_at) >= datetime('now', '-14 days')",
+        "datetime(published_at) <= datetime('now', '+2 hours')",
     ]
 
     if source_ids:

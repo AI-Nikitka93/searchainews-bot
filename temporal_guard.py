@@ -35,13 +35,14 @@ _INJECTION_RE = re.compile(
 )
 
 _UNSAFE_TOPIC_RE = re.compile(
-    r"(?:войн|фронт|арми[яиюей]|ракет[аыу]|обстрел|санкц|выбор[ыаов]|президент|парламент|"
+    r"(?:войн|фронт|арми[яиюей]|ракет|обстрел|санкц|выбор[ыаов]|президент|парламент|"
     r"сенат|конгресс|трамп|байден|путин|зеленск|лукашенк|пентагон|минобороны|"
-    r"полит(?:ик|ич|ес)|митинг|протест|\bсуд\b|\bиск\b|\bштраф\b|крипт|биткоин|мемкоин|"
-    r"\bскам\b|казино|ставк[иа]|порно|террор|убийств|насили|"
-    r"\bwarfare\b|\bmissile\b|\bmilitary\b|\belection\b|\bsenate\b|\bcongress\b|"
-    r"\bsanctions\b|\bgeopolit|\blawsuit\b|\bantitrust\b|\bbitcoin\b|\bcrypto\b|"
-    r"\bmemecoin\b|\bgambling\b|\bnsfw\b|\bpentagon\b|white\s+house|\btariff\b|"
+    r"полит(?:ик|ич|ес)|митинг|протест|\bсуд(?:еб\w*|ы|ом|ах)?\b|\bиск(?:и|ов|ом|ами|ах|овой|овое)?\b|"
+    r"\bштраф\w*|\bоштрафов\w*|крипт|биткоин|мемкоин|"
+    r"\bскам\w*|казино|ставк[иа]|порно|террор|убийств|насили|"
+    r"\bwar\b|\bwarfare\b|\bmissiles?\b|\bmilitary\b|\belections?\b|\bsenate\b|\bcongress\b|"
+    r"\bsanctions?\b|\bgeopolit|\blawsuits?\b|\bsued\b|\bsuing\b|\bantitrust\b|\bbitcoin\b|\bcrypto\w*|"
+    r"\bmemecoins?\b|\bgambling\b|\bnsfw\b|\bpentagon\b|white\s+house|\btariffs?\b|"
     r"кизевич|kizevich)",
     re.IGNORECASE,
 )

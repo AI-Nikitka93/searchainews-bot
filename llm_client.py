@@ -347,6 +347,7 @@ class HybridLLMClient:
                                     break
                                 continue
                             except Exception as exc:
+                                consecutive_429 = 0
                                 self.logger.warning(
                                     "OpenRouter failed (key #%s, model=%s, base=%s): %s",
                                     key_index,

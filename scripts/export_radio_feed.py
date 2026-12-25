@@ -26,6 +26,17 @@ from temporal_guard import (
 LOG = logging.getLogger("export_radio_feed")
 MAX_OUTPUT_BYTES = 64 * 1024
 CYRILLIC_RE = re.compile(r"[А-ЯЁа-яё]")
+LETTER_RE = re.compile(r"[A-Za-zА-ЯЁа-яё]")
+
+
+def is_mostly_russian(text: str, min_ratio: float = 0.65) -> bool:
+    if not text:
+        return False
+    letters = len(LETTER_RE.findall(text))
+    if letters < 12:
+        return False
+    cyrillic = len(CYRILLIC_RE.findall(text))
+    return (cyrillic / letters) >= min_ratio
 TRUSTED_FALLBACK_SOURCES = {
     "habr_ai_hub", "habr_ml_hub", "habr_nlp_hub", "habr_data_mining_hub", "habr_bigdata_hub",
     "habr_company_yandex", "habr_company_sber", "habr_company_vk", "habr_company_tbank", "habr_company_just_ai",
@@ -174,7 +185,7 @@ def build_radio_feed(
             impact_score is not None
             and impact_score >= 3
             and len(impact_rationale) >= 40
-            and bool(CYRILLIC_RE.search(impact_rationale))
+            and is_mostly_russian(impact_rationale)
         )
         # Skip items LLM explicitly rated as low-signal noise (1-2).
         if impact_score is not None and impact_score < 3:
@@ -185,7 +196,7 @@ def build_radio_feed(
             source_id.startswith("habr_")
             and bool(CYRILLIC_RE.search(title))
             and len(raw_summary) >= 35
-            and bool(CYRILLIC_RE.search(raw_summary))
+            and is_mostly_russian(raw_summary)
         )
         has_trusted_fallback = (
             (tier <= 2 or source_id in TRUSTED_FALLBACK_SOURCES or is_russian_source)
