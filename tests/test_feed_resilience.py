@@ -1,8 +1,18 @@
 import unittest
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from unittest.mock import MagicMock
 import requests
 
 from scraper import RSSAdapter, normalize_url, DEFAULT_BROWSER_HEADERS, DEFAULT_BROWSER_USER_AGENT
+
+
+def _recent_rfc2822(hours_ago: int = 2) -> str:
+    return format_datetime(datetime.now(timezone.utc) - timedelta(hours=hours_ago))
+
+
+def _recent_iso(hours_ago: int = 2) -> str:
+    return (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 class TestFeedResilience(unittest.TestCase):
@@ -22,15 +32,15 @@ class TestFeedResilience(unittest.TestCase):
         }
         adapter = RSSAdapter(session, config, state)
 
-        xml_content = """<?xml version="1.0" encoding="UTF-8"?>
+        xml_content = f"""<?xml version="1.0" encoding="UTF-8"?>
         <rss version="2.0">
             <channel>
                 <title>BAIR Blog Mirror</title>
                 <link>https://bairblog.github.io/</link>
                 <item>
                     <title>Mirror Entry 1: Breakthrough in Kernel Optimization for Apple Silicon</title>
-                    <link>https://bairblog.github.io/2026/07/29/entry1</link>
-                    <pubDate>Wed, 29 Jul 2026 02:00:00 -0700</pubDate>
+                    <link>https://bairblog.github.io/entry1</link>
+                    <pubDate>{_recent_rfc2822(3)}</pubDate>
                     <description>Detailed technical summary of kernel optimization benchmarks and experimental evaluation results.</description>
                 </item>
             </channel>
@@ -73,7 +83,7 @@ class TestFeedResilience(unittest.TestCase):
         }
         adapter = RSSAdapter(session, config, state)
 
-        xml_content = """<?xml version="1.0" encoding="UTF-8"?>
+        xml_content = f"""<?xml version="1.0" encoding="UTF-8"?>
         <rss version="2.0">
             <channel>
                 <title>Turing Post</title>
@@ -81,7 +91,7 @@ class TestFeedResilience(unittest.TestCase):
                 <item>
                     <title>Substack Post 1: AI Is Learning What to Remember and Predict</title>
                     <link>https://turingpost.substack.com/p/post-1</link>
-                    <pubDate>Mon, 15 Jul 2026 12:00:00 GMT</pubDate>
+                    <pubDate>{_recent_rfc2822(4)}</pubDate>
                     <description>In this deep dive we explore memory mechanisms, predictive models, and self-improving agents.</description>
                 </item>
             </channel>
@@ -128,15 +138,15 @@ class TestFeedResilience(unittest.TestCase):
         }
         adapter = RSSAdapter(session, config, state)
 
-        json_content = """[
-            {
+        json_content = f"""[
+            {{
                 "id": 999,
                 "title": "Substack JSON Post: Comprehensive Survey of Autonomous Reasoning Systems",
                 "canonical_url": "https://turingpost.substack.com/p/json-post",
-                "post_date": "2026-07-20T10:00:00Z",
+                "post_date": "{_recent_iso(2)}",
                 "subtitle": "Subtitle summary explaining the architecture of autonomous reasoning systems in production.",
                 "body_html": "<p>Full content from JSON API with extensive technical details and diagrams.</p>"
-            }
+            }}
         ]"""
 
         def mock_get(url, timeout=25, headers=None):

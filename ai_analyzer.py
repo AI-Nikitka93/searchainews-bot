@@ -267,6 +267,8 @@ def fetch_pending(
         FROM items
         WHERE impact_score IS NULL
           AND full_text IS NOT NULL
+          AND published_at IS NOT NULL
+          AND datetime(published_at) >= datetime('now', '-14 days')
     """
     params: List[Any] = []
     if source_ids:
@@ -290,6 +292,8 @@ def fetch_pending_priority(
     base_filters: List[str] = [
         "impact_score IS NULL",
         "full_text IS NOT NULL",
+        "published_at IS NOT NULL",
+        "datetime(published_at) >= datetime('now', '-14 days')",
     ]
 
     if source_ids:

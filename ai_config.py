@@ -101,7 +101,7 @@ GROQ_API_KEYS = _parse_env_list("GROQ_API_KEYS", os.getenv("GROQ_API_KEY", ""))
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 OPENROUTER_MODELS = _parse_env_list(
     "OPENROUTER_MODELS",
-    "openrouter/free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,xingchen-agi/xing4.0-29b-a4b:free,cohere/north-mini-code:free",
+    "openrouter/free,nvidia/nemotron-3.5-lightning:free,nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free,z-ai/glm-5.3:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
 )
 OPENROUTER_API_KEYS = _parse_env_list("OPENROUTER_API_KEYS", os.getenv("OPENROUTER_API_KEY", ""))
 OPENROUTER_BASE_URLS = _parse_env_list("OPENROUTER_BASE_URLS", OPENROUTER_BASE_URL)

@@ -6,12 +6,12 @@ on:
     - cron: "15 * * * *"
   push:
     branches: ["main"]
-  pull_request:
-    branches: ["main"]
 
 jobs:
   ingest:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       LOCALAPPDATA: /tmp
       INGEST_URL: ${{ secrets.INGEST_URL }}
@@ -61,6 +61,38 @@ jobs:
 
       - name: Push to Cloudflare Worker
         run: python scripts/push_to_worker.py --config config.yaml --limit 200
+
+      - name: Export radio-news.json
+        run: python scripts/export_radio_feed.py --config config.yaml --output /tmp/radio-news.json --max-age-hours 36 --limit 12
+
+      - name: Publish radio-news.json to radio-feed branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json
+          data = json.load(open('/tmp/radio-news.json', encoding='utf-8'))
+          assert data.get('schemaVersion') == 1, 'Invalid schemaVersion'
+          count = len(data.get('items') or [])
+          print(f'radio-news.json validated: {count} items')
+          PY
+          ITEM_COUNT=$(python -c "import json; print(len(json.load(open('/tmp/radio-news.json', encoding='utf-8')).get('items', [])))")
+          REMOTE_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          HAS_BRANCH=$(git ls-remote --heads "$REMOTE_URL" radio-feed | wc -l)
+          if [ "$ITEM_COUNT" -eq 0 ] && [ "$HAS_BRANCH" -gt 0 ]; then
+            echo "WARNING: 0 fresh radio items exported; keeping existing radio-feed snapshot."
+            exit 0
+          fi
+          rm -rf /tmp/radio-feed-repo
+          mkdir -p /tmp/radio-feed-repo
+          cd /tmp/radio-feed-repo
+          git init -b radio-feed
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp /tmp/radio-news.json radio-news.json
+          git add radio-news.json
+          git commit -m "chore(radio-feed): update radio-news.json (${ITEM_COUNT} items)"
+          git push --force "$REMOTE_URL" radio-feed:radio-feed
 
       - name: Source health report (schedule only)
         if: github.event_name == 'schedule'

@@ -107,11 +107,13 @@ class TestProfilesAndBudget(unittest.TestCase):
 
     def test_pipeline_discussion_unpack_and_update(self):
         storage = SQLiteStorage(self.db_path)
+        from datetime import datetime, timedelta, timezone
+        recent_pub = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
         item = {
             "source_id": "src1",
             "url": "https://example.com/article",
             "title": "Article Title",
-            "published_at": "2026-01-01T00:00:00Z",
+            "published_at": recent_pub,
             "raw_summary": "Summary",
             "full_text": "Full body text of the article.",
             "discussion_context": "[Top Comments] Author: Great release!",

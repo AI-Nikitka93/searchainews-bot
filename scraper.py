@@ -20,6 +20,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
 from storage import SQLiteStorage
+from temporal_guard import validate_item_freshness
 from bs4 import BeautifulSoup
 
 
@@ -243,6 +244,16 @@ def fetch_url(
         raise exc
 
 
+def _jina_available(config: Dict[str, Any]) -> bool:
+    jina_cfg = config.get("jina_reader", {})
+    if not jina_cfg.get("enabled", False):
+        return False
+    endpoint = str(jina_cfg.get("endpoint_prefix", "https://r.jina.ai/"))
+    if "r.jina.ai" in endpoint and not os.getenv("JINA_API_KEY", "").strip():
+        return False
+    return True
+
+
 def fetch_url_with_jina_fallback(
     session: requests.Session,
     config: Dict[str, Any],
@@ -252,7 +263,11 @@ def fetch_url_with_jina_fallback(
     jitter: List[float],
 ) -> str:
     jina_timeout = int(config.get("http", {}).get("jina_timeout_seconds", timeout))
+    jina_ok = _jina_available(config)
     if source_cfg.get("jina_only", False):
+        if not jina_ok:
+            LOG.info("Skipping jina_only fetch for %s (JINA_API_KEY missing or disabled)", url)
+            return ""
         endpoint = config.get("jina_reader", {}).get("endpoint_prefix", "https://r.jina.ai/")
         jina_url = f"{endpoint}{url}"
         text, _ = fetch_url(session, jina_url, timeout=jina_timeout, jitter=jitter)
@@ -261,7 +276,7 @@ def fetch_url_with_jina_fallback(
         text, _ = fetch_url(session, url, timeout=timeout, jitter=jitter)
         return text
     except requests.RequestException as exc:
-        if not source_cfg.get("force_jina", False):
+        if not source_cfg.get("force_jina", False) or not jina_ok:
             raise exc
         endpoint = config.get("jina_reader", {}).get("endpoint_prefix", "https://r.jina.ai/")
         jina_url = f"{endpoint}{url}"
@@ -572,7 +587,7 @@ def should_enrich(url: str, config: Dict[str, Any], source_cfg: Dict[str, Any]) 
         return False
     if not source_cfg.get("enable_jina", False):
         return False
-    if not config.get("jina_reader", {}).get("enabled", False):
+    if not _jina_available(config):
         return False
     excluded = config.get("jina_reader", {}).get("exclude_domains", [])
     for domain in excluded:
@@ -582,6 +597,8 @@ def should_enrich(url: str, config: Dict[str, Any], source_cfg: Dict[str, Any]) 
 
 
 def fetch_full_text(session: requests.Session, config: Dict[str, Any], url: str) -> Optional[str]:
+    if not _jina_available(config):
+        return None
     endpoint = config.get("jina_reader", {}).get("endpoint_prefix", "https://r.jina.ai/")
     if not url.startswith("http"):
         return None
@@ -599,17 +616,23 @@ def fetch_full_text(session: requests.Session, config: Dict[str, Any], url: str)
         return None
 
 
-def is_fresh(published_at: Optional[str], max_age_days: Optional[int]) -> bool:
-    if not max_age_days or not published_at:
-        return True
-    try:
-        dt = date_parser.parse(published_at)
-    except (ValueError, TypeError):
-        return True
-    if not dt.tzinfo:
-        dt = dt.replace(tzinfo=timezone.utc)
-    cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
-    return dt.astimezone(timezone.utc) >= cutoff
+def is_fresh(
+    published_at: Optional[str],
+    max_age_days: Optional[int],
+    url: Optional[str] = None,
+    title: Optional[str] = None,
+) -> bool:
+    effective_days = min(int(max_age_days or 14), 14)
+    fresh, reason, _ = validate_item_freshness(
+        published_at=published_at,
+        url=url,
+        title=title,
+        max_age_hours=effective_days * 24.0,
+        require_date=True,
+    )
+    if not fresh:
+        LOG.debug("Dropped stale/invalid item (%s): %s | %s", reason, title, url)
+    return fresh
 
 
 def is_disabled(state_entry: Dict[str, Any]) -> bool:
@@ -740,7 +763,7 @@ class RSSAdapter:
             body_html = p.get("body_html") or ""
             content_value = html_to_text(body_html) if body_html else None
             published_at_norm = normalize_datetime(p.get("post_date") or p.get("published_at"))
-            if not is_fresh(published_at_norm, max_age_days):
+            if not is_fresh(published_at_norm, max_age_days, url=link, title=title):
                 continue
             tags = [t.get("name") for t in p.get("postTags", []) if isinstance(t, dict) and t.get("name")]
             if not passes_keyword_filter(title, raw_summary or content_value, tags, source_cfg, self.config):
@@ -846,7 +869,7 @@ class RSSAdapter:
             url_domain = urlparse(primary_url).netloc.lower()
             is_excluded = any(domain in url_domain for domain in excluded)
 
-            if jina_enabled and jina_global and not is_excluded:
+            if jina_enabled and _jina_available(self.config) and not is_excluded:
                 endpoint = self.config.get("jina_reader", {}).get("endpoint_prefix", "https://r.jina.ai/")
                 jina_url = f"{endpoint}{primary_url}"
                 jina_timeout = int(self.config.get("http", {}).get("jina_timeout_seconds", timeout))
@@ -903,7 +926,7 @@ class RSSAdapter:
             elif isinstance(content_field, dict):
                 content_value = html_to_text(content_field.get("value") or "")
             published_at_norm = normalize_datetime_from_entry(entry)
-            if not is_fresh(published_at_norm, max_age_days):
+            if not is_fresh(published_at_norm, max_age_days, url=link, title=entry.get("title")):
                 continue
             summary_text = html_to_text(entry.get("summary"))
             tags = [t.get("term") for t in entry.get("tags", []) if t.get("term")]
@@ -967,7 +990,7 @@ class HackerNewsAdapter:
             url = normalize_url(data.get("url") or f"https://news.ycombinator.com/item?id={item_id}")
             published_at = datetime.fromtimestamp(int(data.get("time", 0)), tz=timezone.utc).isoformat()
             max_age_days = source_cfg.get("freshness_max_days") or self.config.get("freshness_max_days")
-            if not is_fresh(published_at, max_age_days):
+            if not is_fresh(published_at, max_age_days, url=url, title=data.get("title")):
                 continue
             summary_text = html_to_text(data.get("text"))
             if not passes_keyword_filter(data.get("title"), summary_text, None, source_cfg, self.config):
@@ -1040,7 +1063,7 @@ class RedditAdapter:
             published_at = None
             if created_utc:
                 published_at = datetime.fromtimestamp(float(created_utc), tz=timezone.utc).isoformat()
-            if not is_fresh(published_at, max_age_days):
+            if not is_fresh(published_at, max_age_days, url=post_url, title=title):
                 continue
             summary_text = html_to_text(data.get("selftext"))
             tags = [data.get("link_flair_text")] if data.get("link_flair_text") else None
@@ -1107,11 +1130,14 @@ class ReleaseNotesAdapter:
         items: List[Dict[str, Any]] = []
 
         if not headings:
+            fallback_title = soup.title.string.strip() if soup.title else source_cfg.get("name")
+            if not is_fresh(page_updated, max_age_days, url=url, title=fallback_title):
+                return []
             text = html_to_text(str(container))
             items.append(
                 self._build_item(
                     source_cfg=source_cfg,
-                    title=soup.title.string.strip() if soup.title else source_cfg.get("name"),
+                    title=fallback_title,
                     url=url,
                     published_at=page_updated,
                     body=text,
@@ -1125,9 +1151,9 @@ class ReleaseNotesAdapter:
                 continue
             section_text = self._collect_section_text(heading, heading_tags)
             published_at = self._try_parse_heading_date(title) or page_updated
-            if not is_fresh(published_at, max_age_days):
-                continue
             item_url = normalize_url(f"{url}#{slugify(title)}")
+            if not is_fresh(published_at, max_age_days, url=item_url, title=title):
+                continue
             if not passes_content_quality(title, section_text, section_text, source_cfg, self.config):
                 continue
             items.append(
@@ -1262,7 +1288,7 @@ class ListingPageAdapter:
             body = extract_article_text(article_soup)
             published_at = extract_article_datetime(article_soup, listing_published_at)
 
-            if not is_fresh(published_at, max_age_days):
+            if not is_fresh(published_at, max_age_days, url=article_url, title=title):
                 continue
             summary = body[:300] if body else None
             if not passes_keyword_filter(title, summary, None, source_cfg, self.config):
