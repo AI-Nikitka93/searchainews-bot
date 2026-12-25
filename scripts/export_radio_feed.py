@@ -26,6 +26,17 @@ from temporal_guard import (
 LOG = logging.getLogger("export_radio_feed")
 MAX_OUTPUT_BYTES = 64 * 1024
 CYRILLIC_RE = re.compile(r"[А-ЯЁа-яё]")
+TRUSTED_FALLBACK_SOURCES = {
+    "habr_ai_hub", "habr_ml_hub", "habr_nlp_hub", "habr_data_mining_hub", "habr_bigdata_hub",
+    "habr_company_yandex", "habr_company_sber", "habr_company_vk", "habr_company_tbank", "habr_company_just_ai",
+    "openai_news", "openai_blog", "deepmind_blog", "anthropic_news", "anthropic_research", "claude_blog",
+    "huggingface_blog", "hf_daily_papers", "hf_daily_papers_community", "google_blog_ai", "google_blog_ai_tech",
+    "google_research_blog", "microsoft_ai_blog", "microsoft_research_blog", "aws_ml_blog", "apple_ml_research",
+    "nvidia_blog", "nvidia_dev_blog", "vllm_blog", "ollama_blog", "together_ai_blog", "qwen_blog", "cohere_blog",
+    "mistral_ai_news", "langchain_blog", "llamaindex_blog", "ai2_research", "bair_blog", "latent_space",
+    "import_ai", "interconnects_ai", "ahead_of_ai", "turing_post", "aisi_blog", "tldr_ai", "mit_news_ai",
+    "mit_news_ml", "mit_tech_review", "ieee_spectrum_ai", "ars_technica_ai", "wired_ai", "techcrunch_feed",
+}
 STOPWORDS = {
     "a", "an", "the", "and", "or", "for", "of", "to", "in", "on", "with", "by", "from", "at", "is", "are",
     "new", "ai", "how", "why", "what", "в", "на", "и", "с", "для", "от", "по", "о", "как", "что",
@@ -165,16 +176,34 @@ def build_radio_feed(
             and len(impact_rationale) >= 40
             and bool(CYRILLIC_RE.search(impact_rationale))
         )
-        has_tier1_fallback = tier == 1 and age_hours <= 24.0 and bool(title) and len(raw_summary) >= 24
+        # Skip items LLM explicitly rated as low-signal noise (1-2).
+        if impact_score is not None and impact_score < 3:
+            reject("low_score")
+            continue
 
-        if not has_good_ru and not has_tier1_fallback:
+        is_russian_source = (
+            source_id.startswith("habr_")
+            and bool(CYRILLIC_RE.search(title))
+            and len(raw_summary) >= 35
+            and bool(CYRILLIC_RE.search(raw_summary))
+        )
+        has_trusted_fallback = (
+            (tier <= 2 or source_id in TRUSTED_FALLBACK_SOURCES or is_russian_source)
+            and age_hours <= max_age_hours
+            and len(title) >= 12
+            and len(raw_summary) >= 30
+        )
+
+        if not has_good_ru and not has_trusted_fallback:
             reject("low_score_or_unscored")
             continue
 
         scored = has_good_ru
+        summary_ru = impact_rationale if scored else (raw_summary if is_russian_source else "")
+        has_ru_text = bool(summary_ru and CYRILLIC_RE.search(summary_ru))
         base_score = float(impact_score if scored and impact_score is not None else 2.5)
         rank = (
-            (10.0 if scored else 0.0)
+            (10.0 if scored else (4.0 if has_ru_text else 0.0))
             + base_score
             + (0.8 if tier == 1 else (0.3 if tier == 2 else 0.0))
             + (0.6 if age_hours <= 3.0 else (0.3 if age_hours <= 12.0 else 0.0))
@@ -188,7 +217,7 @@ def build_radio_feed(
             "sourceName": source_name,
             "tier": tier,
             "title": title,
-            "summaryRu": impact_rationale if scored else "",
+            "summaryRu": summary_ru,
             "summaryRaw": raw_summary,
             "url": url,
             "publishedAt": pub_dt.replace(microsecond=0).isoformat(),

@@ -318,6 +318,7 @@ class HybridLLMClient:
                     base_urls = [OPENROUTER_BASE_URL]
                 for base_url in base_urls:
                     for key_index, key in enumerate(keys, start=1):
+                        consecutive_429 = 0
                         for model_name in models:
                             try:
                                 return self._cloud_chat(
@@ -330,12 +331,20 @@ class HybridLLMClient:
                                     max_retries=1,
                                 )
                             except RateLimitError:
+                                consecutive_429 += 1
                                 self.logger.warning(
                                     "OpenRouter rate limit (key #%s, model=%s, base=%s). Trying next.",
                                     key_index,
                                     model_name,
                                     base_url,
                                 )
+                                if consecutive_429 >= 2:
+                                    self.logger.warning(
+                                        "OpenRouter key #%s hit %s consecutive 429s; rotating to next key/provider.",
+                                        key_index,
+                                        consecutive_429,
+                                    )
+                                    break
                                 continue
                             except Exception as exc:
                                 self.logger.warning(

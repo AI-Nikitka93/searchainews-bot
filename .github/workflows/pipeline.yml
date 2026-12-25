@@ -1,5 +1,9 @@
 name: pipeline
 
+concurrency:
+  group: searchainews-pipeline
+  cancel-in-progress: false
+
 on:
   workflow_dispatch:
   schedule:

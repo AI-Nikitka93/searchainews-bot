@@ -258,6 +258,39 @@ class TestTemporalAndRadioFeed(unittest.TestCase):
                         "Команда vLLM добавила оптимизированную выгрузку KV-кэша, что снижает нагрузку на память видеокарт при высокой очереди запросов.",
                         json.dumps(["vLLM"]),
                     ),
+                    # 8. Unscored fresh Russian Habr article -> passes with summaryRu populated
+                    (
+                        "habr_ai_hub",
+                        "Как мы ускорили инференс локальных моделей на потребительской видеокарте",
+                        "https://habr.com/ru/articles/1125399",
+                        (self.now - timedelta(hours=3)).isoformat(),
+                        "Разбираем квантование весов и оптимизацию памяти при локальном запуске языковых моделей.",
+                        None,
+                        None,
+                        json.dumps(["LLM"]),
+                    ),
+                    # 9. LLM explicitly rated noise (score=2) -> must reject
+                    (
+                        "openai_news",
+                        "Minor office update announcement",
+                        "https://openai.com/news/minor-office-update",
+                        (self.now - timedelta(hours=2)).isoformat(),
+                        "Short office opening announcement without technical details.",
+                        2,
+                        "Короткая заметка об открытии нового офиса без технических изменений для разработчиков.",
+                        json.dumps(["OpenAI"]),
+                    ),
+                    # 10. Untrusted tier-3 unscored item -> must reject
+                    (
+                        "unknown_forum",
+                        "Random forum chatter about chatbots",
+                        "https://forum.example.com/thread-123",
+                        (self.now - timedelta(hours=2)).isoformat(),
+                        "Some random short forum post about chatbot ideas.",
+                        None,
+                        None,
+                        json.dumps([]),
+                    ),
                 ]
                 conn.executemany(
                     """
@@ -272,9 +305,11 @@ class TestTemporalAndRadioFeed(unittest.TestCase):
                 "openai_news": {"name": "OpenAI News RSS", "tier": 1},
                 "deepmind_blog": {"name": "Google DeepMind Blog", "tier": 1},
                 "vllm_blog": {"name": "vLLM Blog", "tier": 1},
+                "habr_ai_hub": {"name": "Habr — ИИ", "tier": 2},
                 "techcrunch_feed": {"name": "TechCrunch", "tier": 3},
                 "the_verge": {"name": "The Verge", "tier": 3},
                 "huggingface_blog": {"name": "Hugging Face Blog", "tier": 1},
+                "unknown_forum": {"name": "Random Forum", "tier": 3},
             }
 
             feed = build_radio_feed(
@@ -286,14 +321,19 @@ class TestTemporalAndRadioFeed(unittest.TestCase):
             )
             self.assertEqual(feed["schemaVersion"], 1)
             urls = [item["url"] for item in feed["items"]]
-            self.assertEqual(len(feed["items"]), 3)
+            self.assertEqual(len(feed["items"]), 4)
             self.assertEqual(urls[0], "https://openai.com/news/fast-reasoning-dec-2026")
             self.assertTrue(feed["items"][0]["breaking"])
             self.assertTrue(feed["items"][0]["scored"])
             self.assertEqual(urls[1], "https://vllm.ai/blog/kv-cache-dec-2026")
             self.assertFalse(feed["items"][1]["breaking"])
-            self.assertEqual(urls[2], "https://deepmind.google/blog/audio-tokenizer-dec-2026")
+            self.assertEqual(urls[2], "https://habr.com/ru/articles/1125399")
             self.assertFalse(feed["items"][2]["scored"])
+            self.assertTrue(feed["items"][2]["summaryRu"])
+            self.assertEqual(urls[3], "https://deepmind.google/blog/audio-tokenizer-dec-2026")
+            self.assertFalse(feed["items"][3]["scored"])
+            self.assertNotIn("https://openai.com/news/minor-office-update", urls)
+            self.assertNotIn("https://forum.example.com/thread-123", urls)
             for item in feed["items"]:
                 self.assertNotIn("2024", item["url"])
                 self.assertNotIn("senate", item["url"])
